@@ -21,4 +21,4 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run lint
-      - run: npm publish --provenance --access publicgit add .github/workflows/publish.yml
+      - run: npm publish --provenance --access public
