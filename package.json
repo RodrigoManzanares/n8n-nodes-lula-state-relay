@@ -1,0 +1,58 @@
+{
+  "name": "n8n-nodes-lula-state-relay",
+  "version": "0.2.3",
+  "description": "Share document state and prevent duplicate events across n8n workflows",
+  "keywords": [
+    "n8n-community-node-package",
+    "state-relay",
+    "deduplication",
+    "idempotency",
+    "webhooks",
+    "state-management"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/RodrigoManzanares/n8n-nodes-lula-state-relay#readme",
+  "author": {
+    "name": "RodrigoManzanares",
+    "email": "rodrimm3006@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RodrigoManzanares/n8n-nodes-lula-state-relay.git"
+  },
+  "bugs": {
+    "url": "https://github.com/RodrigoManzanares/n8n-nodes-lula-state-relay/issues"
+  },
+  "main": "index.js",
+  "scripts": {
+    "build": "tsc && node -e \"const fs=require('fs'),path=require('path'); const walk=dir=>{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,e.name); if(e.isDirectory()) walk(p); else if(/\\.(png|svg)$/i.test(e.name)){const dest=p.replace(/^nodes/, 'dist/nodes'); fs.mkdirSync(path.dirname(dest),{recursive:true}); fs.copyFileSync(p, dest);}}}; walk('nodes');\"",
+    "dev": "tsc --watch",
+    "lint": "eslint \"nodes/**/*.ts\" \"credentials/**/*.ts\"",
+    "lintfix": "eslint \"nodes/**/*.ts\" \"credentials/**/*.ts\" --fix",
+    "prepublishOnly": "npm run build && npm run lint"
+  },
+  "files": [
+    "dist"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": [
+      "dist/credentials/StateRelayApi.credentials.js"
+    ],
+    "nodes": [
+      "dist/nodes/StateRelay/StateRelay.node.js",
+      "dist/nodes/StateRelay/StateRelayTrigger.node.js"
+    ]
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "eslint": "^8.57.0",
+    "eslint-plugin-n8n-nodes-base": "^1.16.3",
+    "n8n-workflow": "*",
+    "typescript": "^5.3.3"
+  }
+}

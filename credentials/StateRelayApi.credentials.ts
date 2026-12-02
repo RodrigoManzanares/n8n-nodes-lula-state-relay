@@ -1,0 +1,51 @@
+import type {
+	IAuthenticateGeneric,
+	ICredentialTestRequest,
+	ICredentialType,
+	INodeProperties,
+} from 'n8n-workflow';
+
+export class StateRelayApi implements ICredentialType {
+	name = 'stateRelayApi';
+	displayName = 'State Relay API';
+	documentationUrl = 'https://docs.staterelay.io/authentication';
+
+	properties: INodeProperties[] = [
+		{
+			displayName: 'API Key',
+			name: 'apiKey',
+			type: 'string',
+			typeOptions: { password: true },
+			default: '',
+			required: true,
+			placeholder: 'e.g. sr_live_xxxxxxxxxxxx',
+			description: 'API key generated in your State Relay dashboard',
+		},
+		{
+			displayName: 'Base URL',
+			name: 'baseUrl',
+			type: 'string',
+			default: 'https://api.staterelay.io',
+			required: true,
+			placeholder: 'e.g. https://api.staterelay.io',
+			description: 'Base URL of the State Relay API',
+		},
+	];
+
+	authenticate: IAuthenticateGeneric = {
+		type: 'generic',
+		properties: {
+			headers: {
+				Authorization: '=Bearer {{$credentials.apiKey}}',
+			},
+		},
+	};
+
+	test: ICredentialTestRequest = {
+		request: {
+			baseURL: '={{$credentials.baseUrl}}',
+			url: '/v1/health',
+			method: 'GET',
+		},
+	};
+}
