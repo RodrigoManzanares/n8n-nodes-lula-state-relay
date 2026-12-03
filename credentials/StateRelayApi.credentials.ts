@@ -7,7 +7,7 @@ import type {
 
 export class StateRelayApi implements ICredentialType {
 	name = 'stateRelayApi';
-	displayName = 'State Relay API';
+	displayName = 'Lula State Relay API';
 	documentationUrl = 'https://docs.staterelay.io/authentication';
 
 	properties: INodeProperties[] = [

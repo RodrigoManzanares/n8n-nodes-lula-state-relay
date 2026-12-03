@@ -8,16 +8,27 @@ import type {
 	IWebhookResponseData,
 } from 'n8n-workflow';
 
+function resolveScopeTarget(scope: string, collection: string, documentId: string): string {
+	if (scope === 'document') {
+		return documentId.trim() || '*';
+	}
+	if (scope === 'collection') {
+		const col = collection.trim();
+		return col && col !== '*' ? `col:${col}` : '*';
+	}
+	return '*';
+}
+
 export class StateRelayTrigger implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'State Relay Trigger',
+		displayName: 'Lula State Relay Trigger',
 		name: 'stateRelayTrigger',
 		icon: 'file:staterelay.svg',
 		group: ['trigger'],
 		version: 1,
 		description: 'Starts the workflow when a document is updated in State Relay',
 		defaults: {
-			name: 'State Relay Trigger',
+			name: 'Lula State Relay Trigger',
 		},
 		inputs: [],
 		outputs: ['main'],
@@ -51,12 +62,56 @@ export class StateRelayTrigger implements INodeType {
 				default: 'document.updated',
 			},
 			{
+				displayName: 'Listen To',
+				name: 'scope',
+				type: 'options',
+				noDataExpression: true,
+				options: [
+					{
+						name: 'All Documents',
+						value: 'all',
+						description: 'Receive updates for all documents across all collections',
+					},
+					{
+						name: 'Collection',
+						value: 'collection',
+						description: 'Receive updates for all documents in a specific collection',
+					},
+					{
+						name: 'Specific Document',
+						value: 'document',
+						description: 'Receive updates for a single document ID',
+					},
+				],
+				default: 'all',
+			},
+			{
+				displayName: 'Collection',
+				name: 'collection',
+				type: 'string',
+				default: 'default',
+				required: true,
+				placeholder: 'e.g. orders or stripe_payments',
+				description: 'The collection name to watch for updates',
+				displayOptions: {
+					show: {
+						scope: ['collection'],
+					},
+				},
+			},
+			{
 				displayName: 'Document ID',
 				name: 'documentId',
 				type: 'string',
 				default: '',
-				placeholder: 'e.g. order1001',
-				description: 'Optional document ID to watch. Leave empty to receive updates for all documents.',
+				required: true,
+				placeholder: 'e.g. ORD-1017',
+				description: 'The specific document ID to watch for updates',
+				displayOptions: {
+					show: {
+						scope: ['document'],
+					},
+				},
 			},
 		],
 	};
@@ -65,23 +120,74 @@ export class StateRelayTrigger implements INodeType {
 		default: {
 			async checkExists(this: IHookFunctions): Promise<boolean> {
 				const webhookData = this.getWorkflowStaticData('node');
-				return Boolean(webhookData.webhookId);
+				const webhookId = webhookData.webhookId as string | undefined;
+
+				if (!webhookId) {
+					return false;
+				}
+
+				const currentUrl = this.getNodeWebhookUrl('default');
+				const scope = this.getNodeParameter('scope', 'all') as string;
+				const collection =
+					scope === 'collection' ? (this.getNodeParameter('collection', 'default') as string) : '';
+				const documentId =
+					scope === 'document' ? (this.getNodeParameter('documentId', '') as string) : '';
+				const currentScopeTarget = resolveScopeTarget(scope, collection, documentId);
+
+				const urlChanged = webhookData.webhookUrl !== currentUrl;
+				const scopeChanged = webhookData.scopeTarget !== currentScopeTarget;
+
+				if (urlChanged || scopeChanged) {
+					const credentials = await this.getCredentials('stateRelayApi');
+					const baseUrl = String(credentials.baseUrl).replace(/\/+$/, '');
+
+					try {
+						await this.helpers.httpRequestWithAuthentication.call(this, 'stateRelayApi', {
+							method: 'DELETE',
+							url: `${baseUrl}/v1/webhooks/${encodeURIComponent(webhookId)}`,
+							json: true,
+						});
+					} catch {
+						// Si ya estaba borrado o no existe en D1, continuamos para recrearlo
+					}
+
+					delete webhookData.webhookId;
+					delete webhookData.webhookUrl;
+					delete webhookData.scopeTarget;
+					return false;
+				}
+
+				return true;
 			},
 
 			async create(this: IHookFunctions): Promise<boolean> {
 				const webhookUrl = this.getNodeWebhookUrl('default');
-				const documentId = (this.getNodeParameter('documentId') as string).trim() || '*';
+				const scope = this.getNodeParameter('scope', 'all') as string;
+				const collection =
+					scope === 'collection' ? (this.getNodeParameter('collection', 'default') as string) : '';
+				const documentId =
+					scope === 'document' ? (this.getNodeParameter('documentId', '') as string) : '';
+
 				const credentials = await this.getCredentials('stateRelayApi');
 				const baseUrl = String(credentials.baseUrl).replace(/\/+$/, '');
+
+				const body: IDataObject = {
+					target_url: webhookUrl,
+					events: ['document.created', 'document.patched', 'field.changed', 'status.changed'],
+				};
+
+				if (scope === 'document') {
+					body.document_id = documentId.trim() || '*';
+				} else if (scope === 'collection') {
+					body.collection = collection.trim() || 'default';
+				} else {
+					body.document_id = '*';
+				}
 
 				const options: IHttpRequestOptions = {
 					method: 'POST',
 					url: `${baseUrl}/v1/webhooks`,
-					body: {
-						document_id: documentId,
-						target_url: webhookUrl,
-						events: ['document.created', 'document.patched', 'field.changed', 'status.changed'],
-					},
+					body,
 					json: true,
 				};
 
@@ -93,6 +199,9 @@ export class StateRelayTrigger implements INodeType {
 
 				const webhookData = this.getWorkflowStaticData('node');
 				webhookData.webhookId = response.webhook_id;
+				webhookData.webhookUrl = webhookUrl;
+				webhookData.scopeTarget =
+					response.scope ?? resolveScopeTarget(scope, collection, documentId);
 				return true;
 			},
 
@@ -116,10 +225,12 @@ export class StateRelayTrigger implements INodeType {
 				try {
 					await this.helpers.httpRequestWithAuthentication.call(this, 'stateRelayApi', options);
 				} catch {
-					return false;
+					// Evita bloquear la desactivación del workflow si el webhook ya no existe
 				}
 
 				delete webhookData.webhookId;
+				delete webhookData.webhookUrl;
+				delete webhookData.scopeTarget;
 				return true;
 			},
 		},
@@ -132,6 +243,8 @@ export class StateRelayTrigger implements INodeType {
 			workflowData: [
 				this.helpers.returnJsonArray({
 					documentId: body.document_id,
+					collection: body.collection ?? 'default',
+					event: body.event,
 					version: body.version,
 					eventId: body.event_id,
 					data: body.snapshot ?? body.to ?? {},

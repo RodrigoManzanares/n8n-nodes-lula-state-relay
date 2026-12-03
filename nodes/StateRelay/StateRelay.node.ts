@@ -38,7 +38,7 @@ function simplifyDocument(response: IDataObject): IDataObject {
 
 export class StateRelay implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'State Relay',
+		displayName: 'Lula State Relay',
 		name: 'stateRelay',
 		icon: 'file:staterelay.svg',
 		group: ['transform'],
@@ -46,7 +46,7 @@ export class StateRelay implements INodeType {
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description: 'Share document state and prevent duplicate events across workflows',
 		defaults: {
-			name: 'State Relay',
+			name: 'Lula State Relay',
 		},
 		inputs: ['main'],
 		outputs: ['main'],
