@@ -27,9 +27,10 @@ function mapStatusToMessage(statusCode?: number): string | undefined {
 	}
 }
 
-function simplifyDocument(response: IDataObject): IDataObject {
+function simplifyDocument(response: IDataObject, fallbackCollection = 'default'): IDataObject {
 	return {
 		documentId: response.document_id,
+		collection: response.collection ?? fallbackCollection,
 		version: response.version,
 		data: response.data ?? response.state ?? {},
 		updatedAt: response.updated_at,
@@ -109,6 +110,19 @@ export class StateRelay implements INodeType {
 				default: 'upsert',
 			},
 			{
+				displayName: 'Collection',
+				name: 'collection',
+				type: 'string',
+				default: 'default',
+				placeholder: 'e.g. orders or stripe_payments',
+				description: 'Collection namespace where the document is stored',
+				displayOptions: {
+					show: {
+						resource: ['document'],
+					},
+				},
+			},
+			{
 				displayName: 'Document ID',
 				name: 'documentId',
 				type: 'string',
@@ -177,6 +191,8 @@ export class StateRelay implements INodeType {
 		for (let i = 0; i < items.length; i++) {
 			try {
 				const operation = this.getNodeParameter('operation', i) as string;
+				const collection =
+					(this.getNodeParameter('collection', i, 'default') as string).trim() || 'default';
 				const documentId = this.getNodeParameter('documentId', i) as string;
 
 				if (operation === 'upsert') {
@@ -205,8 +221,12 @@ export class StateRelay implements INodeType {
 						headers: {
 							'Idempotency-Key': eventId,
 						},
+						qs: {
+							collection,
+						},
 						body: {
 							document_id: documentId,
+							collection,
 							event_id: eventId,
 							mode: 'replace',
 							data: parsedData,
@@ -222,7 +242,7 @@ export class StateRelay implements INodeType {
 
 					const output = simplify
 						? {
-								...simplifyDocument(response),
+								...simplifyDocument(response, collection),
 								eventId: response.event_id,
 								isDuplicate: Boolean(response.is_duplicate),
 							}
@@ -238,8 +258,12 @@ export class StateRelay implements INodeType {
 						headers: {
 							'Idempotency-Key': eventId,
 						},
+						qs: {
+							collection,
+						},
 						body: {
 							document_id: documentId,
+							collection,
 							event_id: eventId,
 							mode: 'deduplicate_only',
 						},
@@ -257,6 +281,7 @@ export class StateRelay implements INodeType {
 					returnData.push({
 						json: {
 							documentId: response.document_id ?? documentId,
+							collection: response.collection ?? collection,
 							eventId: response.event_id ?? eventId,
 							admitted: !isDuplicate,
 							status: isDuplicate ? 'duplicate' : 'new',
@@ -270,6 +295,9 @@ export class StateRelay implements INodeType {
 					const options: IHttpRequestOptions = {
 						method: 'GET',
 						url: `${baseUrl}/v1/documents/${encodeURIComponent(documentId)}`,
+						qs: {
+							collection,
+						},
 						json: true,
 					};
 
@@ -280,13 +308,16 @@ export class StateRelay implements INodeType {
 					)) as IDataObject;
 
 					returnData.push({
-						json: simplify ? simplifyDocument(response) : response,
+						json: simplify ? simplifyDocument(response, collection) : response,
 						pairedItem: { item: i },
 					});
 				} else if (operation === 'delete') {
 					const options: IHttpRequestOptions = {
 						method: 'DELETE',
 						url: `${baseUrl}/v1/documents/${encodeURIComponent(documentId)}`,
+						qs: {
+							collection,
+						},
 						json: true,
 					};
 
@@ -300,6 +331,7 @@ export class StateRelay implements INodeType {
 						json: {
 							deleted: Boolean(response.deleted ?? true),
 							documentId: response.document_id ?? documentId,
+							collection: response.collection ?? collection,
 						},
 						pairedItem: { item: i },
 					});
