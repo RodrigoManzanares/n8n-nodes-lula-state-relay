@@ -19,6 +19,22 @@ function resolveScopeTarget(scope: string, collection: string, documentId: strin
 	return '*';
 }
 
+function resolveEvents(event: string): string[] {
+	switch (event) {
+		case 'document.created':
+			return ['document.created'];
+		case 'document.patched':
+			return ['document.patched', 'field.changed', 'status.changed'];
+		case 'status.changed':
+			return ['status.changed'];
+		case 'field.changed':
+			return ['field.changed'];
+		case 'document.updated':
+		default:
+			return ['document.created', 'document.patched', 'field.changed', 'status.changed'];
+	}
+}
+
 export class StateRelayTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Lula State Relay Trigger',
@@ -26,7 +42,7 @@ export class StateRelayTrigger implements INodeType {
 		icon: 'file:staterelay.svg',
 		group: ['trigger'],
 		version: 1,
-		description: 'Starts the workflow when a document is updated in State Relay',
+		description: 'Starts the workflow when a document is created or updated in State Relay',
 		defaults: {
 			name: 'Lula State Relay Trigger',
 		},
@@ -54,9 +70,29 @@ export class StateRelayTrigger implements INodeType {
 				noDataExpression: true,
 				options: [
 					{
-						name: 'Document Updated',
+						name: 'Any Change (Created & Updated)',
 						value: 'document.updated',
-						description: 'Triggers whenever a document is created or updated',
+						description: 'Triggers whenever a document is created or modified',
+					},
+					{
+						name: 'Document Created',
+						value: 'document.created',
+						description: 'Triggers only when a new document is created (v1)',
+					},
+					{
+						name: 'Document Updated (Changes Only)',
+						value: 'document.patched',
+						description: 'Triggers only when an existing document changes (ignores creation)',
+					},
+					{
+						name: 'Status Changed',
+						value: 'status.changed',
+						description: 'Triggers only when the document status field changes',
+					},
+					{
+						name: 'Field Changed',
+						value: 'field.changed',
+						description: 'Triggers when any field other than status changes',
 					},
 				],
 				default: 'document.updated',
@@ -127,17 +163,21 @@ export class StateRelayTrigger implements INodeType {
 				}
 
 				const currentUrl = this.getNodeWebhookUrl('default');
+				const event = this.getNodeParameter('event', 'document.updated') as string;
 				const scope = this.getNodeParameter('scope', 'all') as string;
 				const collection =
 					scope === 'collection' ? (this.getNodeParameter('collection', 'default') as string) : '';
 				const documentId =
 					scope === 'document' ? (this.getNodeParameter('documentId', '') as string) : '';
+
 				const currentScopeTarget = resolveScopeTarget(scope, collection, documentId);
+				const currentEventsKey = resolveEvents(event).join(',');
 
 				const urlChanged = webhookData.webhookUrl !== currentUrl;
 				const scopeChanged = webhookData.scopeTarget !== currentScopeTarget;
+				const eventsChanged = webhookData.eventsKey !== currentEventsKey;
 
-				if (urlChanged || scopeChanged) {
+				if (urlChanged || scopeChanged || eventsChanged) {
 					const credentials = await this.getCredentials('stateRelayApi');
 					const baseUrl = String(credentials.baseUrl).replace(/\/+$/, '');
 
@@ -154,6 +194,7 @@ export class StateRelayTrigger implements INodeType {
 					delete webhookData.webhookId;
 					delete webhookData.webhookUrl;
 					delete webhookData.scopeTarget;
+					delete webhookData.eventsKey;
 					return false;
 				}
 
@@ -162,6 +203,8 @@ export class StateRelayTrigger implements INodeType {
 
 			async create(this: IHookFunctions): Promise<boolean> {
 				const webhookUrl = this.getNodeWebhookUrl('default');
+				const event = this.getNodeParameter('event', 'document.updated') as string;
+				const events = resolveEvents(event);
 				const scope = this.getNodeParameter('scope', 'all') as string;
 				const collection =
 					scope === 'collection' ? (this.getNodeParameter('collection', 'default') as string) : '';
@@ -173,7 +216,7 @@ export class StateRelayTrigger implements INodeType {
 
 				const body: IDataObject = {
 					target_url: webhookUrl,
-					events: ['document.created', 'document.patched', 'field.changed', 'status.changed'],
+					events,
 				};
 
 				if (scope === 'document') {
@@ -202,6 +245,7 @@ export class StateRelayTrigger implements INodeType {
 				webhookData.webhookUrl = webhookUrl;
 				webhookData.scopeTarget =
 					response.scope ?? resolveScopeTarget(scope, collection, documentId);
+				webhookData.eventsKey = events.join(',');
 				return true;
 			},
 
@@ -231,6 +275,7 @@ export class StateRelayTrigger implements INodeType {
 				delete webhookData.webhookId;
 				delete webhookData.webhookUrl;
 				delete webhookData.scopeTarget;
+				delete webhookData.eventsKey;
 				return true;
 			},
 		},
@@ -247,6 +292,8 @@ export class StateRelayTrigger implements INodeType {
 					event: body.event,
 					version: body.version,
 					eventId: body.event_id,
+					path: body.path ?? '*',
+					patch: body.patch ?? {},
 					data: body.snapshot ?? body.to ?? {},
 					occurredAt: body.occurred_at,
 				}),
