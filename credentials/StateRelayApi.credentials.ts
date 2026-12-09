@@ -8,7 +8,7 @@ import type {
 export class StateRelayApi implements ICredentialType {
 	name = 'stateRelayApi';
 	displayName = 'Lula State Relay API';
-	documentationUrl = 'https://docs.staterelay.io/authentication';
+	documentationUrl = 'https://lulastaterelay.com/dashboard/docs';
 
 	properties: INodeProperties[] = [
 		{
@@ -25,9 +25,9 @@ export class StateRelayApi implements ICredentialType {
 			displayName: 'Base URL',
 			name: 'baseUrl',
 			type: 'string',
-			default: 'https://api.staterelay.io',
+			default: 'https://api.lulastaterelay.com',
 			required: true,
-			placeholder: 'e.g. https://api.staterelay.io',
+			placeholder: 'e.g. https://api.lulastaterelay.com',
 			description: 'Base URL of the State Relay API',
 		},
 	];
