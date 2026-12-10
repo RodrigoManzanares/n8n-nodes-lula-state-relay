@@ -92,7 +92,7 @@ export class StateRelay implements INodeType {
 						name: 'Create or Update',
 						value: 'upsert',
 						action: 'Create or update a document',
-						description: 'Create a new document or replace an existing one',
+						description: 'Create a new document or update an existing one (merge or replace)',
 					},
 					{
 						name: 'Delete',
@@ -137,17 +137,58 @@ export class StateRelay implements INodeType {
 				},
 			},
 			{
+				displayName: 'Update Mode',
+				name: 'updateMode',
+				type: 'options',
+				noDataExpression: true,
+				options: [
+					{
+						name: 'Merge (Recommended)',
+						value: 'merge',
+						description: 'Update only the provided fields and keep existing fields intact',
+					},
+					{
+						name: 'Replace',
+						value: 'replace',
+						description: 'Replace the entire document content with the provided JSON',
+					},
+				],
+				default: 'merge',
+				description: 'How to apply the incoming JSON to an existing document',
+				displayOptions: {
+					show: {
+						resource: ['document'],
+						operation: ['upsert'],
+					},
+				},
+			},
+			{
 				displayName: 'Event ID',
 				name: 'eventId',
 				type: 'string',
 				required: true,
 				default: '',
-				placeholder: 'e.g. paymentEvt1001',
+				placeholder: 'e.g. stripe_evt_1001',
 				description: 'Unique identifier for idempotent processing of this event',
 				displayOptions: {
 					show: {
 						resource: ['document'],
-						operation: ['upsert', 'checkEvent'],
+						operation: ['checkEvent'],
+					},
+				},
+			},
+			{
+				displayName: 'Event ID',
+				name: 'eventId',
+				type: 'string',
+				required: false,
+				default: '',
+				placeholder: 'Leave empty to auto-generate',
+				description: 'Optional unique ID to deduplicate this write. Leave empty to generate one automatically.',
+				displayOptions: {
+					show: {
+						resource: ['document'],
+						operation: ['upsert'],
 					},
 				},
 			},
@@ -158,7 +199,7 @@ export class StateRelay implements INodeType {
 				required: true,
 				default: '{}',
 				placeholder: 'e.g. {"status": "paid", "amount": 149}',
-				description: 'JSON object that replaces the full document content',
+				description: 'JSON object to merge into or replace the document content',
 				displayOptions: {
 					show: {
 						resource: ['document'],
@@ -196,7 +237,8 @@ export class StateRelay implements INodeType {
 				const documentId = this.getNodeParameter('documentId', i) as string;
 
 				if (operation === 'upsert') {
-					const eventId = this.getNodeParameter('eventId', i) as string;
+					const updateMode = this.getNodeParameter('updateMode', i, 'merge') as 'merge' | 'replace';
+					const eventId = ((this.getNodeParameter('eventId', i, '') as string) || '').trim();
 					const rawData = this.getNodeParameter('documentData', i);
 					const simplify = this.getNodeParameter('simplify', i) as boolean;
 
@@ -215,22 +257,36 @@ export class StateRelay implements INodeType {
 						parsedData = rawData as IDataObject;
 					}
 
+					if (parsedData === null || typeof parsedData !== 'object' || Array.isArray(parsedData)) {
+						throw new NodeOperationError(
+							this.getNode(),
+							'The document data must be a JSON object.',
+							{ itemIndex: i },
+						);
+					}
+
+					const body: IDataObject = {
+						document_id: documentId,
+						collection,
+						mode: updateMode,
+						data: parsedData,
+					};
+					const headers: IDataObject = {
+						'X-Collection': collection,
+					};
+					if (eventId) {
+						body.event_id = eventId;
+						headers['Idempotency-Key'] = eventId;
+					}
+
 					const options: IHttpRequestOptions = {
 						method: 'PUT',
 						url: `${baseUrl}/v1/documents/${encodeURIComponent(documentId)}/upsert`,
-						headers: {
-							'Idempotency-Key': eventId,
-						},
+						headers,
 						qs: {
 							collection,
 						},
-						body: {
-							document_id: documentId,
-							collection,
-							event_id: eventId,
-							mode: 'replace',
-							data: parsedData,
-						},
+						body,
 						json: true,
 					};
 
@@ -250,12 +306,13 @@ export class StateRelay implements INodeType {
 
 					returnData.push({ json: output, pairedItem: { item: i } });
 				} else if (operation === 'checkEvent') {
-					const eventId = this.getNodeParameter('eventId', i) as string;
+					const eventId = ((this.getNodeParameter('eventId', i) as string) || '').trim();
 
 					const options: IHttpRequestOptions = {
 						method: 'PUT',
 						url: `${baseUrl}/v1/documents/${encodeURIComponent(documentId)}/upsert`,
 						headers: {
+							'X-Collection': collection,
 							'Idempotency-Key': eventId,
 						},
 						qs: {
@@ -295,6 +352,9 @@ export class StateRelay implements INodeType {
 					const options: IHttpRequestOptions = {
 						method: 'GET',
 						url: `${baseUrl}/v1/documents/${encodeURIComponent(documentId)}`,
+						headers: {
+							'X-Collection': collection,
+						},
 						qs: {
 							collection,
 						},
@@ -315,6 +375,9 @@ export class StateRelay implements INodeType {
 					const options: IHttpRequestOptions = {
 						method: 'DELETE',
 						url: `${baseUrl}/v1/documents/${encodeURIComponent(documentId)}`,
+						headers: {
+							'X-Collection': collection,
+						},
 						qs: {
 							collection,
 						},

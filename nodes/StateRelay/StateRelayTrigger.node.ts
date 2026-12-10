@@ -35,6 +35,44 @@ function resolveEvents(event: string): string[] {
 	}
 }
 
+interface ResolvedFilters {
+	path?: string;
+	from?: string;
+	equals?: string;
+}
+
+function resolveFilters(context: IHookFunctions, event: string): ResolvedFilters | undefined {
+	if (event === 'status.changed') {
+		const fromStatus = ((context.getNodeParameter('fromStatus', '') as string) || '').trim();
+		const toStatus = ((context.getNodeParameter('toStatus', '') as string) || '').trim();
+		if (!fromStatus && !toStatus) return undefined;
+		return {
+			path: 'status',
+			...(fromStatus ? { from: fromStatus } : {}),
+			...(toStatus ? { equals: toStatus } : {}),
+		};
+	}
+
+	if (event === 'field.changed') {
+		const fieldName = ((context.getNodeParameter('fieldName', '') as string) || '').trim();
+		const fieldEquals = ((context.getNodeParameter('fieldEquals', '') as string) || '').trim();
+		if (!fieldName && !fieldEquals) return undefined;
+		return {
+			...(fieldName ? { path: fieldName } : {}),
+			...(fieldEquals ? { equals: fieldEquals } : {}),
+		};
+	}
+
+	return undefined;
+}
+
+function resolveSubscriptionName(context: IHookFunctions): string {
+	const customName = ((context.getNodeParameter('subscriptionName', '') as string) || '').trim();
+	if (customName) return customName;
+	const workflowName = context.getWorkflow()?.name?.trim();
+	return workflowName || 'n8n Trigger';
+}
+
 export class StateRelayTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Lula State Relay Trigger',
@@ -63,6 +101,14 @@ export class StateRelayTrigger implements INodeType {
 			},
 		],
 		properties: [
+			{
+				displayName: 'Subscription Name',
+				name: 'subscriptionName',
+				type: 'string',
+				default: '',
+				placeholder: 'Leave empty to use workflow name',
+				description: 'Friendly label shown in the State Relay dashboard for this webhook subscription',
+			},
 			{
 				displayName: 'Event',
 				name: 'event',
@@ -96,6 +142,58 @@ export class StateRelayTrigger implements INodeType {
 					},
 				],
 				default: 'document.updated',
+			},
+			{
+				displayName: 'From Status',
+				name: 'fromStatus',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. pending (leave empty for any)',
+				description: 'Optional. Only trigger when the previous status matches this value.',
+				displayOptions: {
+					show: {
+						event: ['status.changed'],
+					},
+				},
+			},
+			{
+				displayName: 'To Status',
+				name: 'toStatus',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. paid (leave empty for any)',
+				description: 'Optional. Only trigger when the new status matches this value.',
+				displayOptions: {
+					show: {
+						event: ['status.changed'],
+					},
+				},
+			},
+			{
+				displayName: 'Field Name',
+				name: 'fieldName',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. assignee (leave empty for any)',
+				description: 'Optional. Only trigger when this specific top-level field changes.',
+				displayOptions: {
+					show: {
+						event: ['field.changed'],
+					},
+				},
+			},
+			{
+				displayName: 'New Value Equals',
+				name: 'fieldEquals',
+				type: 'string',
+				default: '',
+				placeholder: 'e.g. billing (leave empty for any)',
+				description: 'Optional. Only trigger when the field value matches this exact string.',
+				displayOptions: {
+					show: {
+						event: ['field.changed'],
+					},
+				},
 			},
 			{
 				displayName: 'Listen To',
@@ -172,12 +270,16 @@ export class StateRelayTrigger implements INodeType {
 
 				const currentScopeTarget = resolveScopeTarget(scope, collection, documentId);
 				const currentEventsKey = resolveEvents(event).join(',');
+				const currentFiltersKey = JSON.stringify(resolveFilters(this, event) ?? {});
+				const currentName = resolveSubscriptionName(this);
 
 				const urlChanged = webhookData.webhookUrl !== currentUrl;
 				const scopeChanged = webhookData.scopeTarget !== currentScopeTarget;
 				const eventsChanged = webhookData.eventsKey !== currentEventsKey;
+				const filtersChanged = (webhookData.filtersKey ?? '{}') !== currentFiltersKey;
+				const nameChanged = (webhookData.subscriptionName ?? '') !== currentName;
 
-				if (urlChanged || scopeChanged || eventsChanged) {
+				if (urlChanged || scopeChanged || eventsChanged || filtersChanged || nameChanged) {
 					const credentials = await this.getCredentials('stateRelayApi');
 					const baseUrl = String(credentials.baseUrl).replace(/\/+$/, '');
 
@@ -195,6 +297,8 @@ export class StateRelayTrigger implements INodeType {
 					delete webhookData.webhookUrl;
 					delete webhookData.scopeTarget;
 					delete webhookData.eventsKey;
+					delete webhookData.filtersKey;
+					delete webhookData.subscriptionName;
 					return false;
 				}
 
@@ -210,14 +314,21 @@ export class StateRelayTrigger implements INodeType {
 					scope === 'collection' ? (this.getNodeParameter('collection', 'default') as string) : '';
 				const documentId =
 					scope === 'document' ? (this.getNodeParameter('documentId', '') as string) : '';
+				const filters = resolveFilters(this, event);
+				const subscriptionName = resolveSubscriptionName(this);
 
 				const credentials = await this.getCredentials('stateRelayApi');
 				const baseUrl = String(credentials.baseUrl).replace(/\/+$/, '');
 
 				const body: IDataObject = {
+					name: subscriptionName,
 					target_url: webhookUrl,
 					events,
 				};
+
+				if (filters) {
+					body.filters = filters as unknown as IDataObject;
+				}
 
 				if (scope === 'document') {
 					body.document_id = documentId.trim() || '*';
@@ -246,6 +357,8 @@ export class StateRelayTrigger implements INodeType {
 				webhookData.scopeTarget =
 					response.scope ?? resolveScopeTarget(scope, collection, documentId);
 				webhookData.eventsKey = events.join(',');
+				webhookData.filtersKey = JSON.stringify(filters ?? {});
+				webhookData.subscriptionName = subscriptionName;
 				return true;
 			},
 
@@ -276,6 +389,8 @@ export class StateRelayTrigger implements INodeType {
 				delete webhookData.webhookUrl;
 				delete webhookData.scopeTarget;
 				delete webhookData.eventsKey;
+				delete webhookData.filtersKey;
+				delete webhookData.subscriptionName;
 				return true;
 			},
 		},
@@ -292,7 +407,10 @@ export class StateRelayTrigger implements INodeType {
 					event: body.event,
 					version: body.version,
 					eventId: body.event_id,
+					deliveryId: body.delivery_id,
 					path: body.path ?? '*',
+					from: body.from ?? null,
+					to: body.to ?? null,
 					patch: body.patch ?? {},
 					data: body.snapshot ?? body.to ?? {},
 					occurredAt: body.occurred_at,
