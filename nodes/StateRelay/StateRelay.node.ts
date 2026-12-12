@@ -6,7 +6,7 @@ import type {
 	INodeType,
 	INodeTypeDescription,
 } from 'n8n-workflow';
-import { NodeApiError, NodeOperationError } from 'n8n-workflow';
+import { NodeApiError, NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
 function mapStatusToMessage(statusCode?: number): string | undefined {
 	switch (statusCode) {
@@ -49,8 +49,9 @@ export class StateRelay implements INodeType {
 		defaults: {
 			name: 'Lula State Relay',
 		},
-		inputs: ['main'],
-		outputs: ['main'],
+		usableAsTool: true,
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
 				name: 'stateRelayApi',
@@ -92,7 +93,7 @@ export class StateRelay implements INodeType {
 						name: 'Create or Update',
 						value: 'upsert',
 						action: 'Create or update a document',
-						description: 'Create a new document or update an existing one (merge or replace)',
+						description: 'Create a new record, or update the current one if it already exists (upsert)',
 					},
 					{
 						name: 'Delete',
@@ -181,7 +182,6 @@ export class StateRelay implements INodeType {
 				displayName: 'Event ID',
 				name: 'eventId',
 				type: 'string',
-				required: false,
 				default: '',
 				placeholder: 'Leave empty to auto-generate',
 				description: 'Optional unique ID to deduplicate this write. Leave empty to generate one automatically.',

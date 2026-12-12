@@ -7,6 +7,7 @@ import type {
 	IWebhookFunctions,
 	IWebhookResponseData,
 } from 'n8n-workflow';
+import { NodeConnectionTypes } from 'n8n-workflow';
 
 function resolveScopeTarget(scope: string, collection: string, documentId: string): string {
 	if (scope === 'document') {
@@ -80,12 +81,13 @@ export class StateRelayTrigger implements INodeType {
 		icon: 'file:staterelay.svg',
 		group: ['trigger'],
 		version: 1,
+		subtitle: '={{$parameter["event"]}}',
 		description: 'Starts the workflow when a document is created or updated in State Relay',
 		defaults: {
 			name: 'Lula State Relay Trigger',
 		},
 		inputs: [],
-		outputs: ['main'],
+		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
 				name: 'stateRelayApi',
@@ -131,14 +133,14 @@ export class StateRelayTrigger implements INodeType {
 						description: 'Triggers only when an existing document changes (ignores creation)',
 					},
 					{
-						name: 'Status Changed',
-						value: 'status.changed',
-						description: 'Triggers only when the document status field changes',
-					},
-					{
 						name: 'Field Changed',
 						value: 'field.changed',
 						description: 'Triggers when any field other than status changes',
+					},
+					{
+						name: 'Status Changed',
+						value: 'status.changed',
+						description: 'Triggers only when the document status field changes',
 					},
 				],
 				default: 'document.updated',
@@ -289,8 +291,11 @@ export class StateRelayTrigger implements INodeType {
 							url: `${baseUrl}/v1/webhooks/${encodeURIComponent(webhookId)}`,
 							json: true,
 						});
-					} catch {
-						// Si ya estaba borrado o no existe en D1, continuamos para recrearlo
+					} catch (error) {
+						this.logger.warn('Failed to delete stale webhook before recreating', {
+							webhookId,
+							error,
+						});
 					}
 
 					delete webhookData.webhookId;
@@ -381,8 +386,11 @@ export class StateRelayTrigger implements INodeType {
 
 				try {
 					await this.helpers.httpRequestWithAuthentication.call(this, 'stateRelayApi', options);
-				} catch {
-					// Evita bloquear la desactivación del workflow si el webhook ya no existe
+				} catch (error) {
+					this.logger.warn('Failed to delete webhook during workflow deactivation', {
+						webhookId,
+						error,
+					});
 				}
 
 				delete webhookData.webhookId;

@@ -2,13 +2,15 @@ import type {
 	IAuthenticateGeneric,
 	ICredentialTestRequest,
 	ICredentialType,
+	Icon,
 	INodeProperties,
 } from 'n8n-workflow';
 
 export class StateRelayApi implements ICredentialType {
 	name = 'stateRelayApi';
 	displayName = 'Lula State Relay API';
-	documentationUrl = 'https://lulastaterelay.com/dashboard/docs';
+	icon: Icon = 'file:../nodes/StateRelay/staterelay.svg';
+	documentationUrl = 'https://lulastaterelay.com/docs';
 
 	properties: INodeProperties[] = [
 		{
