@@ -43,9 +43,11 @@ interface ResolvedFilters {
 }
 
 function resolveFilters(context: IHookFunctions, event: string): ResolvedFilters | undefined {
+	const additionalOptions = context.getNodeParameter('additionalOptions', {}) as IDataObject;
+
 	if (event === 'status.changed') {
-		const fromStatus = ((context.getNodeParameter('fromStatus', '') as string) || '').trim();
-		const toStatus = ((context.getNodeParameter('toStatus', '') as string) || '').trim();
+		const fromStatus = ((additionalOptions.fromStatus as string) || '').trim();
+		const toStatus = ((additionalOptions.toStatus as string) || '').trim();
 		if (!fromStatus && !toStatus) return undefined;
 		return {
 			path: 'status',
@@ -55,8 +57,8 @@ function resolveFilters(context: IHookFunctions, event: string): ResolvedFilters
 	}
 
 	if (event === 'field.changed') {
-		const fieldName = ((context.getNodeParameter('fieldName', '') as string) || '').trim();
-		const fieldEquals = ((context.getNodeParameter('fieldEquals', '') as string) || '').trim();
+		const fieldName = ((additionalOptions.fieldName as string) || '').trim();
+		const fieldEquals = ((additionalOptions.fieldEquals as string) || '').trim();
 		if (!fieldName && !fieldEquals) return undefined;
 		return {
 			...(fieldName ? { path: fieldName } : {}),
@@ -68,7 +70,8 @@ function resolveFilters(context: IHookFunctions, event: string): ResolvedFilters
 }
 
 function resolveSubscriptionName(context: IHookFunctions): string {
-	const customName = ((context.getNodeParameter('subscriptionName', '') as string) || '').trim();
+	const additionalOptions = context.getNodeParameter('additionalOptions', {}) as IDataObject;
+	const customName = ((additionalOptions.subscriptionName as string) || '').trim();
 	if (customName) return customName;
 	const workflowName = context.getWorkflow()?.name?.trim();
 	return workflowName || 'n8n Trigger';
@@ -78,7 +81,7 @@ export class StateRelayTrigger implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Lula State Relay Trigger',
 		name: 'stateRelayTrigger',
-		icon: 'file:staterelay.svg',
+		icon: { light: 'file:stateRelayTrigger.svg', dark: 'file:stateRelayTrigger.dark.svg' },
 		group: ['trigger'],
 		version: 1,
 		subtitle: '={{$parameter["event"]}}',
@@ -103,14 +106,6 @@ export class StateRelayTrigger implements INodeType {
 			},
 		],
 		properties: [
-			{
-				displayName: 'Subscription Name',
-				name: 'subscriptionName',
-				type: 'string',
-				default: '',
-				placeholder: 'Leave empty to use workflow name',
-				description: 'Friendly label shown in the State Relay dashboard for this webhook subscription',
-			},
 			{
 				displayName: 'Event',
 				name: 'event',
@@ -146,61 +141,10 @@ export class StateRelayTrigger implements INodeType {
 				default: 'document.updated',
 			},
 			{
-				displayName: 'From Status',
-				name: 'fromStatus',
-				type: 'string',
-				default: '',
-				placeholder: 'e.g. pending (leave empty for any)',
-				description: 'Optional. Only trigger when the previous status matches this value.',
-				displayOptions: {
-					show: {
-						event: ['status.changed'],
-					},
-				},
-			},
-			{
-				displayName: 'To Status',
-				name: 'toStatus',
-				type: 'string',
-				default: '',
-				placeholder: 'e.g. paid (leave empty for any)',
-				description: 'Optional. Only trigger when the new status matches this value.',
-				displayOptions: {
-					show: {
-						event: ['status.changed'],
-					},
-				},
-			},
-			{
-				displayName: 'Field Name',
-				name: 'fieldName',
-				type: 'string',
-				default: '',
-				placeholder: 'e.g. assignee (leave empty for any)',
-				description: 'Optional. Only trigger when this specific top-level field changes.',
-				displayOptions: {
-					show: {
-						event: ['field.changed'],
-					},
-				},
-			},
-			{
-				displayName: 'New Value Equals',
-				name: 'fieldEquals',
-				type: 'string',
-				default: '',
-				placeholder: 'e.g. billing (leave empty for any)',
-				description: 'Optional. Only trigger when the field value matches this exact string.',
-				displayOptions: {
-					show: {
-						event: ['field.changed'],
-					},
-				},
-			},
-			{
 				displayName: 'Listen To',
 				name: 'scope',
 				type: 'options',
+				required: true,
 				noDataExpression: true,
 				options: [
 					{
@@ -248,6 +192,76 @@ export class StateRelayTrigger implements INodeType {
 						scope: ['document'],
 					},
 				},
+			},
+			{
+				displayName: 'Additional Options',
+				name: 'additionalOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				options: [
+					{
+						displayName: 'Field Name',
+						name: 'fieldName',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. assignee (leave empty for any)',
+						description: 'Optional. Only trigger when this specific top-level field changes.',
+						displayOptions: {
+							show: {
+								'/event': ['field.changed'],
+							},
+						},
+					},
+					{
+						displayName: 'From Status',
+						name: 'fromStatus',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. pending (leave empty for any)',
+						description: 'Optional. Only trigger when the previous status matches this value.',
+						displayOptions: {
+							show: {
+								'/event': ['status.changed'],
+							},
+						},
+					},
+					{
+						displayName: 'New Value Equals',
+						name: 'fieldEquals',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. billing (leave empty for any)',
+						description: 'Optional. Only trigger when the field value matches this exact string.',
+						displayOptions: {
+							show: {
+								'/event': ['field.changed'],
+							},
+						},
+					},
+					{
+						displayName: 'Subscription Name',
+						name: 'subscriptionName',
+						type: 'string',
+						default: '',
+						placeholder: 'Leave empty to use workflow name',
+						description:
+							'Friendly label shown in the State Relay dashboard for this webhook subscription',
+					},
+					{
+						displayName: 'To Status',
+						name: 'toStatus',
+						type: 'string',
+						default: '',
+						placeholder: 'e.g. paid (leave empty for any)',
+						description: 'Optional. Only trigger when the new status matches this value.',
+						displayOptions: {
+							show: {
+								'/event': ['status.changed'],
+							},
+						},
+					},
+				],
 			},
 		],
 	};

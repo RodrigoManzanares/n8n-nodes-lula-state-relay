@@ -41,7 +41,7 @@ export class StateRelay implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Lula State Relay',
 		name: 'stateRelay',
-		icon: 'file:staterelay.svg',
+		icon: { light: 'file:staterelay.svg', dark: 'file:staterelay.dark.svg' },
 		group: ['transform'],
 		version: 1,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
@@ -114,6 +114,7 @@ export class StateRelay implements INodeType {
 				displayName: 'Collection',
 				name: 'collection',
 				type: 'string',
+				required: true,
 				default: 'default',
 				placeholder: 'e.g. orders or stripe_payments',
 				description: 'Collection namespace where the document is stored',
@@ -141,6 +142,7 @@ export class StateRelay implements INodeType {
 				displayName: 'Update Mode',
 				name: 'updateMode',
 				type: 'options',
+				required: true,
 				noDataExpression: true,
 				options: [
 					{
@@ -179,20 +181,6 @@ export class StateRelay implements INodeType {
 				},
 			},
 			{
-				displayName: 'Event ID',
-				name: 'eventId',
-				type: 'string',
-				default: '',
-				placeholder: 'Leave empty to auto-generate',
-				description: 'Optional unique ID to deduplicate this write. Leave empty to generate one automatically.',
-				displayOptions: {
-					show: {
-						resource: ['document'],
-						operation: ['upsert'],
-					},
-				},
-			},
-			{
 				displayName: 'Document Data',
 				name: 'documentData',
 				type: 'json',
@@ -220,6 +208,30 @@ export class StateRelay implements INodeType {
 					},
 				},
 			},
+			{
+				displayName: 'Additional Options',
+				name: 'additionalOptions',
+				type: 'collection',
+				placeholder: 'Add Option',
+				default: {},
+				displayOptions: {
+					show: {
+						resource: ['document'],
+						operation: ['upsert'],
+					},
+				},
+				options: [
+					{
+						displayName: 'Event ID',
+						name: 'eventId',
+						type: 'string',
+						default: '',
+						placeholder: 'Leave empty to auto-generate',
+						description:
+							'Optional unique ID to deduplicate this write. Leave empty to generate one automatically.',
+					},
+				],
+			},
 		],
 	};
 
@@ -238,7 +250,8 @@ export class StateRelay implements INodeType {
 
 				if (operation === 'upsert') {
 					const updateMode = this.getNodeParameter('updateMode', i, 'merge') as 'merge' | 'replace';
-					const eventId = ((this.getNodeParameter('eventId', i, '') as string) || '').trim();
+					const additionalOptions = this.getNodeParameter('additionalOptions', i, {}) as IDataObject;
+					const eventId = ((additionalOptions.eventId as string) || '').trim();
 					const rawData = this.getNodeParameter('documentData', i);
 					const simplify = this.getNodeParameter('simplify', i) as boolean;
 

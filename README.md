@@ -57,7 +57,7 @@ Starts a workflow when a matching change happens.
 - **Collection:** one collection, such as `orders`.
 - **Specific Document:** a single Document ID within a collection.
 
-The trigger verifies the `X-Relay-Signature` header for you. Give the subscription a name so you can recognize it in the dashboard.
+Give the subscription a name so you can recognize it in the dashboard.
 
 **What the workflow receives**
 
