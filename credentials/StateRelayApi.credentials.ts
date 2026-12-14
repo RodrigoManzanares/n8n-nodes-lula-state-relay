@@ -9,7 +9,10 @@ import type {
 export class StateRelayApi implements ICredentialType {
 	name = 'stateRelayApi';
 	displayName = 'Lula State Relay API';
-	icon: Icon = 'file:../nodes/StateRelay/staterelay.svg';
+	icon: Icon = {
+		light: 'file:../nodes/StateRelay/staterelay.svg',
+		dark: 'file:../nodes/StateRelay/staterelay.dark.svg',
+	};
 	documentationUrl = 'https://lulastaterelay.com/docs';
 
 	properties: INodeProperties[] = [
